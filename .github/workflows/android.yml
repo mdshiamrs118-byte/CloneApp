@@ -4,7 +4,12 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
-  workflow_dispatch:        # adds a "Run workflow" button in the Actions tab
+  workflow_dispatch:
+
+env:
+  # The original FBlackBox/BlackBox repo was emptied by its author. Use a fork that still has the Bcore module.
+  # If this one ever disappears, change it to another fork (e.g. runforprogram/BlackBox-new).
+  ENGINE_REPO: https://github.com/jlacdroid/BlackBox.git
 
 jobs:
   build:
@@ -14,17 +19,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      # Fallback: if you didn't add the submodule, fetch the engine here.
-      - name: Ensure BlackBox engine is present
+      - name: Fetch BlackBox engine
         run: |
-          if [ ! -f BlackBox/Bcore/build.gradle ] && [ ! -f BlackBox/Bcore/build.gradle.kts ]; then
-            rm -rf BlackBox
-            git clone --depth 1 --recurse-submodules https://github.com/FBlackBox/BlackBox.git BlackBox
-          fi
+          rm -rf BlackBox
+          git clone --depth 1 "$ENGINE_REPO" BlackBox
           ls BlackBox
+          test -d BlackBox/Bcore || { echo "::error::Bcore module not found in $ENGINE_REPO - pick another fork"; exit 1; }
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -34,16 +35,17 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: ''          # default list contains the removed 'tools' package and fails
 
-      - name: Install NDK and CMake
+      - name: Install SDK packages, NDK and CMake
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;25.1.8937393" "cmake;3.22.1"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;25.1.8937393" "cmake;3.22.1"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          gradle-version: 7.6.4
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
