@@ -27,6 +27,25 @@ jobs:
           ls BlackBox
           test -d BlackBox/Bcore || { echo "::error::Bcore module not found in $ENGINE_REPO - pick another fork"; exit 1; }
 
+      - name: Generate engine version settings
+        run: |
+          python3 - <<'PY'
+          import re
+          src = open("BlackBox/Bcore/build.gradle").read()
+          print("---- Bcore/build.gradle ----"); print(src); print("----------------------------")
+          known = {
+            "compileSdkVersion": "34", "minSdkVersion": "21", "targetSdkVersion": "28",
+            "buildToolsVersion": '"34.0.0"', "versionCode": "1", "versionName": '"1.0"',
+          }
+          used = set(re.findall(r"rootProject\.ext\.(\w+)", src)) | set(re.findall(r"rootProject\.ext\[['\"](\w+)['\"]\]", src))
+          for name in sorted(used - set(known)):
+              print("::warning::engine uses unknown ext property", name, "- defaulting to 34")
+              known[name] = "34"
+          body = "\n".join(f"    {k} = {v}" for k, v in known.items())
+          open("engine-ext.gradle", "w").write("ext {\n" + body + "\n}\n")
+          print(open("engine-ext.gradle").read())
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
