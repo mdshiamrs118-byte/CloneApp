@@ -30,20 +30,49 @@ jobs:
       - name: Generate engine version settings
         run: |
           python3 - <<'PY'
-          import re
-          src = open("BlackBox/Bcore/build.gradle").read()
-          print("---- Bcore/build.gradle ----"); print(src); print("----------------------------")
-          known = {
-            "compileSdkVersion": "34", "minSdkVersion": "21", "targetSdkVersion": "28",
-            "buildToolsVersion": '"34.0.0"', "versionCode": "1", "versionName": '"1.0"',
-          }
-          used = set(re.findall(r"rootProject\.ext\.(\w+)", src)) | set(re.findall(r"rootProject\.ext\[['\"](\w+)['\"]\]", src))
-          for name in sorted(used - set(known)):
-              print("::warning::engine uses unknown ext property", name, "- defaulting to 34")
-              known[name] = "34"
-          body = "\n".join(f"    {k} = {v}" for k, v in known.items())
+          import re, glob
+          root = open("BlackBox/build.gradle").read()
+          print("---- BlackBox/build.gradle ----"); print(root)
+          try:
+              print("---- BlackBox/settings.gradle ----"); print(open("BlackBox/settings.gradle").read())
+          except OSError:
+              pass
+
+          def brace_block(text, start):
+              depth, i = 0, start
+              while i < len(text):
+                  if text[i] == "{": depth += 1
+                  elif text[i] == "}":
+                      depth -= 1
+                      if depth == 0: return text[start+1:i]
+                  i += 1
+              return ""
+
+          vals = {}
+          for m in re.finditer(r"\bext\s*\{", root):
+              body = brace_block(root, m.end()-1)
+              for line in body.splitlines():
+                  mm = re.match(r"\s*(\w+)\s*=\s*(.+?)\s*$", line)
+                  if mm: vals[mm.group(1)] = mm.group(2)
+          for mm in re.finditer(r"\bext\.(\w+)\s*=\s*(.+)", root):
+              vals[mm.group(1)] = mm.group(2).strip()
+
+          defaults = {"compileSdkVersion": "34", "minSdkVersion": "21", "targetSdkVersion": "28",
+                      "buildToolsVersion": '"34.0.0"', "versionCode": "1", "versionName": '"1.0"'}
+          for k, v in defaults.items():
+              vals.setdefault(k, v)
+
+          used = set()
+          for f in glob.glob("BlackBox/**/build.gradle", recursive=True):
+              t = open(f, errors="ignore").read()
+              used |= set(re.findall(r"rootProject\.ext\.(\w+)", t))
+              used |= set(re.findall(r"rootProject\.ext\[['\"](\w+)['\"]\]", t))
+          for name in sorted(used - set(vals)):
+              print("::error::engine needs ext property", name, "but BlackBox/build.gradle does not define it")
+
+          body = "\n".join(f"    {k} = {v}" for k, v in vals.items())
           open("engine-ext.gradle", "w").write("ext {\n" + body + "\n}\n")
-          print(open("engine-ext.gradle").read())
+          print("---- generated engine-ext.gradle ----"); print(open("engine-ext.gradle").read())
           PY
 
       - name: Set up JDK 17
